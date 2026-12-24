@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using V=UnityEngine.Vector2;
 
+// Kho dữ liệu cố định và các hàm tiện ích dùng chung cho toàn bộ thế giới.
 public static class Lore
 {
     public static readonly string[] Paths={"Tu Đạo","Tu Tiên","Cổ Thần","Cổ Yêu","Cổ Ma"};
@@ -23,9 +24,10 @@ public static class Lore
 }
 [Serializable] public sealed class Soul
 {
+    // Trạng thái nhân vật được lưu/đồng bộ; các thuộc tính tính toán nằm dưới.
     public string name="",sect="";
     public int lv=1,xp,energy=100,hp,coins=10,herbs,pills=2,cores,armor,blade,wear,wield;
-    public int path,hero,skin,zone,learned,quest,fallen,hunt,won,kills,sigils,reviveQuest,spirit;
+    public int path,hero,skin,zone,learned,quest,fallen,hunt,won,kills,sigils,reviveQuest,spirit,discoveries;
     public float x,y;
     public int Life=>Balance.MaxHp(path,lv,wear);
     public int Power=>Balance.Damage(path,lv,wield);

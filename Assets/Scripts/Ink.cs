@@ -6,6 +6,7 @@ using Unity.Cinemachine;
 
 namespace VanGioi
 {
+    // Tải sprite, font và tạo các hình nền/vector dùng cho giao diện.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Ink
     {
@@ -62,6 +63,7 @@ namespace VanGioi
             return Sprite.Create(t,new Rect(0,0,n,n),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
         }
         public static void Load(){
+            // Nạp toàn bộ tài nguyên đồ họa trước khi dựng UI.
             body=Font.CreateDynamicFontFromOSFont(new[]{"Segoe UI","Arial","Roboto","Noto Sans","sans-serif"},26);
             if(!body)body=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             title=Font.CreateDynamicFontFromOSFont(new[]{"Times New Roman","Arial","Roboto","Noto Serif","serif"},36);

@@ -9,6 +9,7 @@ using VanGioi;
 using V=UnityEngine.Vector2;
 using static VanGioi.Ink;
 
+// Xây dựng menu, chọn nhân vật, xem intro và điều khiển kết nối.
 public sealed partial class WorldGame {
     RectTransform canvas,screen,modal,fx,hud,world;
     Text toast;
@@ -40,6 +41,7 @@ public sealed partial class WorldGame {
         }
     }
     InputField editName,editIp;
+    bool lan,adultTest;
     string Slot=>"hero."+slot+".";
     float T=>Time.unscaledTime;
     float W=>Mathf.Max(800,canvas.rect.width/2-Mathf.Max(Screen.safeArea.xMin,Screen.width-Screen.safeArea.xMax)*canvas.rect.width/Screen.width);
@@ -105,6 +107,7 @@ public sealed partial class WorldGame {
         toast.text=s;toast.gameObject.SetActive(true);toast.transform.SetAsLastSibling();toastUntil=T+duration;
     }
     void Setup(){
+        // Khởi tạo canvas, âm thanh, dữ liệu người chơi và menu đầu tiên.
         Load();music=new Melody(gameObject);sound=PlayerPrefs.GetInt("music",1)==1;music.Mix(sound);
         if(!EventSystem.current)new GameObject("Chạm",typeof(EventSystem),typeof(InputSystemUIInputModule));
         var c=new GameObject("Sơn hà",typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster)).GetComponent<Canvas>();
@@ -133,7 +136,7 @@ public sealed partial class WorldGame {
         Txt(l,"Một kiếp phàm trần.  Ba đường nghịch mệnh.",0,37,740,27,Ivory,false,TextAnchor.MiddleCenter,true);
         Btn(l,PlayerPrefs.HasKey(Slot+"key")?"TÁI NHẬP GIANG HỒ":"KHỞI HÀNH",0,-105,462,88,Choose,true,31);
         Btn(l,"Xem dẫn truyện",0,-208,332,64,Intro,false,23);
-        Txt(l,"THÁI HƯ    /    MÁY CHỦ 01     •     50 CHỖ",0,-322,700,20,Mist,true);
+        Txt(l,"TRÁI ĐẤT    /    TINH CẦU 01     •     50 CHỖ",0,-322,700,20,Mist,true);
         Btn(screen,sound?"Âm thanh  •  Bật":"Âm thanh  •  Tắt",W-150,-386,245,54,()=>{ToggleSound();Menu("");},false,20);
         Say(msg,5);
     }
@@ -169,26 +172,42 @@ public sealed partial class WorldGame {
         Line(right,0,15,605,Alpha(Gold,.5f));
         Txt(right,"Tên đạo hữu",-221,-54,270,24,Gold,true);
         editName=Field(right,nickname==""?Lore.Heroes[hero]:nickname,116,-54,379,12,v=>nickname=v);editName.readOnly=locked;
-        Txt(right,"IP máy chủ",-221,-135,270,24,Gold,true);
-        editIp=Field(right,ip,116,-135,379,15,v=>ip=v);editIp.keyboardType=TouchScreenKeyboardType.NumbersAndPunctuation;
+        Btn(right,lan?"‹  Mạng LAN":"Trái Đất  ›",-218,-135,231,53,()=>{lan=!lan;Choose();},!lan,22);
+        if(lan){
+            editIp=Field(right,ip,116,-135,379,15,v=>ip=v);
+            editIp.keyboardType=TouchScreenKeyboardType.NumbersAndPunctuation;
+        }else Txt(right,"Máy chủ chung   •   4G / Wi-Fi",120,-135,435,24,Jade,true);
         Btn(right,"VÀO THẾ GIỚI",0,-237,483,78,Enter,true,28);
-        Txt(right,"UDP 7777    •    Điện thoại dùng IP Wi-Fi của máy chủ",0,-306,720,19,Mist);
+        Txt(right,lan?"Điền IPv4 của máy chủ LAN  •  Chạm Mạng LAN để đổi":"Tự tìm tinh cầu   •   Chạm Trái Đất để chuyển sang LAN",0,-306,720,19,Mist);
     }
     Ticket ticket;
     void Enter(){
-        ip=editIp.text.Trim();
-        if(!System.Net.IPAddress.TryParse(ip,out var addr)||addr.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork){Say("Nhập địa chỉ IPv4");return;}
+        // Kiểm tra tên, địa chỉ LAN và tạo ticket đăng nhập.
+        if(!lan&&!adultTest){AdultPreview();return;}
+        if(lan)ip=editIp.text.Trim();
+        if(lan&&(!System.Net.IPAddress.TryParse(ip,out var addr)||addr.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)){Say("Nhập địa chỉ IPv4");return;}
         nickname=Realm.Clean(editName.text);if(nickname==""){Say("Đặt tên cho nhân vật");return;}
         ticket=new Ticket{name=nickname,path=path,hero=hero,skin=skin,key=PlayerPrefs.GetString(Slot+"key",Guid.NewGuid().ToString("N"))};
         PlayerPrefs.SetString("host",ip);PlayerPrefs.SetInt("slot",slot);
         if(!PlayerPrefs.HasKey(Slot+"key")&&!PlayerPrefs.HasKey("film"))Intro();else Connect();
     }
+    void AdultPreview(){
+        var shade=Pic(screen,bar,0,0,4000,2300,Alpha(Deep,.8f));shade.raycastTarget=true;
+        var r=Box(shade.transform,0,0,1010,466,Panel);
+        Txt(r,"Trái Đất  /  Thử nghiệm trực tuyến",0,156,970,39,Gold,true,TextAnchor.MiddleCenter,true);
+        Txt(r,"Chỉ dành cho người lớn thử nghiệm. Không nhập tên thật.",0,65,951,24,Ivory);
+        Txt(r,"Khi tiếp tục, Unity tạo mã người chơi ẩn danh để kết nối máy chủ.",0,4,975,23,Mist);
+        Txt(r,"Trẻ em chưa được tham gia bản thử Internet này.",0,-52,966,22,Mist);
+        Btn(r,"Quay lại",-224,-151,315,64,()=>Clear(shade.transform));
+        Btn(r,"Tôi đã đủ 18 tuổi",192,-151,418,64,()=>{adultTest=true;Clear(shade.transform);Enter();},true);
+    }
     void Connect(){
         ResetScreen();Back(Cover("menu"));Pic(screen,bar,0,0,4000,2000,Alpha(Deep,.7f));
-        Txt(screen,"Đang kết nối Thái Hư…",0,0,1050,49,Gold,true,TextAnchor.MiddleCenter,true);
-        Btn(screen,"Hủy",0,-128,205,60,()=>Drop(""));ticketKey=ticket.key;Join(ip,ticket);ticket=null;
+        Txt(screen,lan?"Đang kết nối LAN…":"Đang tìm tinh cầu Trái Đất…",0,0,1050,49,Gold,true,TextAnchor.MiddleCenter,true);
+        Btn(screen,"Hủy",0,-128,205,60,()=>Drop(""));ticketKey=ticket.key;Join(lan?ip:"earth",ticket);ticket=null;
     }
     void OnProfile(bool first,string msg){
+        // Lần nhận profile đầu tiên sẽ chuyển sang bản đồ gameplay.
         if(first){
             if(Arg("--join")==null&&!string.IsNullOrEmpty(ticketKey)){
                 PlayerPrefs.SetString(Slot+"key",ticketKey);PlayerPrefs.SetString(Slot+"name",me.name);
@@ -199,7 +218,7 @@ public sealed partial class WorldGame {
             BeginMap();
         }
         if(msg!=""){Say(msg);music.Play(msg.Contains("Đột phá")?"level":msg.Contains("+")?"get":"click");}
-        if(panel!=0&&panel!=4&&panel!=5)Show(panel);
+        if(panel>0&&panel<4)Show(panel);
     }
     string ticketKey;
     Image filmBg,filmActor,filmGlow;

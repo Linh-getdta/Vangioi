@@ -2,6 +2,7 @@ using UnityEngine;
 using System.Collections.Generic;
 namespace VanGioi
 {
+    // Tạo nhạc nền và hiệu ứng âm thanh bằng sóng tổng hợp tại runtime.
     public sealed class Melody
     {
         readonly AudioSource bed,fx;
@@ -9,6 +10,7 @@ namespace VanGioi
         const int Hz=24000;
         public Melody(GameObject go)
         {
+            // Tạo hai AudioSource: một cho nhạc nền, một cho hiệu ứng.
             bed=go.AddComponent<AudioSource>();fx=go.AddComponent<AudioSource>();
             clips.Add("click",Tone(790,.12f));clips.Add("cut",Tone(420,.22f,.8f,1));
             clips.Add("hurt",Tone(125,.26f,.5f,.8f));clips.Add("get",Tone(1108,.48f));
@@ -16,6 +18,7 @@ namespace VanGioi
             clips.Add("blade",Tone(920,.44f,.23f,.26f));clips.Add("heal",Tone(660,.62f));
             clips.Add("dash",Tone(330,.3f,.9f,.5f));clips.Add("block",Tone(300,.41f));
             clips.Add("storm",Tone(88,1,.5f,.86f));clips.Add("summon",Tone(130,1));
+            clips.Add("power",Tone(220,.8f,.5f,.8f));clips.Add("win",Tone(440,1.2f));
             int[] notes={50,57,62,64,69,67,64,62,57,55,57,62,60,57,55,52,53,60,65,69,72,69,65,62,55,62,67,69,67,62,57,55};
             int beat=Hz*2/3;var song=new float[beat*notes.Length];
             for(int n=0;n<notes.Length;n++){
@@ -35,6 +38,7 @@ namespace VanGioi
             clip.SetData(samples,0);return clip;
         }
         static AudioClip Tone(float freq,float length,float noise=0,float pitch=0){
+            // Tổng hợp một tiếng vang có envelope giảm dần và nhiễu tùy chọn.
             var samples=new float[(int)(Hz*length)];float phase=0,low=0;
             for(int i=0;i<samples.Length;i++){
                 float t=(float)i/samples.Length;

@@ -7,6 +7,7 @@ using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 using V=UnityEngine.Vector2;
 
+// Frame nén dùng để gửi trạng thái actor qua RPC với băng thông thấp.
 public struct Frame:INetworkSerializeByMemcpy {
     public int id;
     public short x,y,tx,ty,hp,max;
@@ -23,6 +24,7 @@ public struct Frame:INetworkSerializeByMemcpy {
 [Serializable] public class SectBook{public List<string> names=new List<string>();}
 
 public sealed partial class RealmSync {
+    // RPC của client: gửi thao tác; RPC của server: trả snapshot và profile.
     WorldGame game;
     public override void OnNetworkSpawn(){game=FindAnyObjectByType<WorldGame>();game.sync=this;}
     [Rpc(SendTo.Server,Delivery=RpcDelivery.Unreliable,InvokePermission=RpcInvokePermission.Everyone)]
@@ -40,7 +42,7 @@ public sealed partial class RealmSync {
     void StatsRpc(string profile,string info,RpcParams args=default){game.Stats(JsonUtility.FromJson<Soul>(profile),info);}
     [Rpc(SendTo.SpecifiedInParams,InvokePermission=RpcInvokePermission.Server)]
     public void WhoRpc(int id,string name,RpcParams args=default){game.names[id]=name;}
-    public void Who(Actor a,Actor other)=>WhoRpc(other.id,other.s.name,RpcTarget.Single(a.client,RpcTargetUse.Temp));
+    public void Who(Actor a,Actor other)=>WhoRpc(other.id,Lore.Heroes[other.s.hero]+" #"+other.id,RpcTarget.Single(a.client,RpcTargetUse.Temp));
     readonly List<Actor> visible=new List<Actor>(80);
     readonly Frame[][] pool=new Frame[25][];
     Actor focus;
@@ -61,6 +63,7 @@ public sealed partial class RealmSync {
 }
 
 public sealed partial class WorldGame {
+    // Quản lý socket NGO, lưu dữ liệu server và nhận snapshot trên client.
     [NonSerialized] public Realm realm;
     public RealmSync sync;
     public readonly Dictionary<int,string> names=new Dictionary<int,string>();
@@ -75,7 +78,7 @@ public sealed partial class WorldGame {
     }
     // NGO registers message handlers after scene load, before Start.
     void Start(){
-        Application.runInBackground=true;dedicated=Arg("--realm-server")!=null;
+        Application.runInBackground=true;earthMode=Arg("--earth")!=null;dedicated=earthMode||Arg("--realm-server")!=null;
         silent=Application.isBatchMode;Application.targetFrameRate=dedicated?40:60;
         if(dedicated){Server();return;}
         if(!silent)Setup();
@@ -87,12 +90,13 @@ public sealed partial class WorldGame {
         utp.MaxPacketQueueSize=dedicated?1024:512;
         utp.SetConnectionData(ip,7777,dedicated?"0.0.0.0":null);
         var n=node.AddComponent<NetworkManager>();
-        n.NetworkConfig=new NetworkConfig{NetworkTransport=utp,ProtocolVersion=20,EnableSceneManagement=false,TickRate=20,
+        n.NetworkConfig=new NetworkConfig{NetworkTransport=utp,ProtocolVersion=21,EnableSceneManagement=false,TickRate=20,
             ConnectionApproval=true,ConnectionData=payload,EnableNetworkLogs=false};
         n.AddNetworkPrefab(Resources.Load<GameObject>("RealmSync"));
         return n;
     }
     void Server(){
+        // Khởi tạo realm, persistence và callback approval của máy chủ.
         storeRoot=Path.Combine(Application.persistentDataPath,"Realm2");Directory.CreateDirectory(storeRoot);
         realm=new Realm{checkpoint=Persist};
         string book=Path.Combine(storeRoot,"sects.json");
@@ -100,10 +104,13 @@ public sealed partial class WorldGame {
         realm.saveSects=()=>Write(book,JsonUtility.ToJson(new SectBook{names=realm.sects}));
         net=Manager("127.0.0.1",Array.Empty<byte>());
         net.ConnectionApprovalCallback=Approve;net.OnClientConnectedCallback+=Connected;net.OnClientDisconnectCallback+=Disconnected;
-        if(!net.StartServer()){Debug.LogError("Server failed");Application.Quit(1);return;}
+        if(earthMode)GoEarth();else Listen();
+    }
+    void Listen(){
+        if(!net.StartServer())throw new InvalidOperationException("Server failed");
         sync=Instantiate(Resources.Load<GameObject>("RealmSync")).GetComponent<RealmSync>();
         sync.NetworkObject.Spawn();
-        Debug.Log("VAN GIOI READY • UDP 7777 • 0/50");
+        Debug.Log(earthMode?"EARTH RELAY LISTENING":"VAN GIOI READY • UDP 7777 • 0/50");
     }
     void Approve(NetworkManager.ConnectionApprovalRequest req,NetworkManager.ConnectionApprovalResponse res){
         Ticket t=null;
@@ -147,6 +154,7 @@ public sealed partial class WorldGame {
     void Persist(Actor a){a.Save();Write(Path.Combine(storeRoot,a.key+".json"),JsonUtility.ToJson(a.s));}
     void OnApplicationQuit(){if(realm!=null)foreach(var a in realm.clients.Values)Persist(a);}
     void Update(){
+        // Server chạy simulation 20 tick/giây; client chỉ render dữ liệu nhận được.
         if(dedicated){
             if(!sync||!sync.IsSpawned)return;
             elapsed+=Mathf.Min(Time.unscaledDeltaTime,.25f);
@@ -163,11 +171,13 @@ public sealed partial class WorldGame {
         if(!silent)Render();
     }
     public void Join(string ip,Ticket t){
-        if(net)return;
+        if(net||joiningEarth){if(!silent)Menu("Đang đóng phiên trước • thử lại sau giây lát");return;}
+        earthMode=string.Equals(ip,"earth",StringComparison.OrdinalIgnoreCase);
         tick=-1;frames=null;me=null;names.Clear();
-        net=Manager(ip,Encoding.UTF8.GetBytes(JsonUtility.ToJson(t)));
-        connecting=Time.realtimeSinceStartup+10;
+        net=Manager(earthMode?"127.0.0.1":ip,Encoding.UTF8.GetBytes(JsonUtility.ToJson(t)));
+        connecting=Time.realtimeSinceStartup+(earthMode?40:10);
         net.OnClientDisconnectCallback+=ClientGone;
+        if(earthMode){GoEarth();return;}
         if(!net.StartClient())Drop("Không mở được kết nối");
     }
     void ClientGone(ulong id){if(net)Drop(string.IsNullOrEmpty(net.DisconnectReason)?"Đã ngắt kết nối":net.DisconnectReason);}
@@ -178,7 +188,7 @@ public sealed partial class WorldGame {
         if(previous)Destroy(previous.gameObject);
     }
     public void Drop(string reason){
-        connecting=0;
+        connecting=0;ClearEarth();
         if(net){net.OnClientDisconnectCallback-=ClientGone;if(!net.ShutdownInProgress)net.Shutdown();StartCoroutine(Retire(net));}
         net=null;sync=null;frames=null;me=null;
         if(!silent)Menu(reason);
@@ -195,7 +205,7 @@ public sealed partial class WorldGame {
     public void Stats(Soul s,string info){
         if(!net)return;
         bool first=me==null;me=s;connecting=0;
-        if(first)Debug.Log("PROFILE "+s.name+" hp="+s.hp);
+        if(first)Debug.Log("PROFILE received hp="+s.hp);
         if(!silent)OnProfile(first,info);
     }
     public void Cmd(Act act,int param=0,string value=""){if(sync&&sync.IsSpawned)sync.OrderRpc((byte)act,param,value);}

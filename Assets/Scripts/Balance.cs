@@ -1,5 +1,6 @@
 using System;
 // Server-side combat curves developed with Claude. Paths are verified at admission.
+// Công thức cân bằng máu, sát thương và chi phí đột phá phía máy chủ.
 public static class Balance
 {
     static readonly int[] HpPct = {100,90,130,125,115};

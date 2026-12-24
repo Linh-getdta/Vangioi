@@ -8,6 +8,7 @@ using static VanGioi.Ink;
 
 namespace VanGioi
 {
+    // Chuyển thao tác chạm trên joystick thành trục di chuyển chuẩn hóa.
     public sealed class TouchStick:MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
         public RectTransform knob;

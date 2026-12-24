@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 
+// Tiện ích Editor để cấu hình và build APK Android bằng IL2CPP.
 public static class AndroidRelease
 {
     [MenuItem("Vạn Giới/Build Android APK")]
@@ -20,8 +21,8 @@ public static class AndroidRelease
         PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
         PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel26;
         PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevel36;
-        PlayerSettings.Android.bundleVersionCode=20;
-        PlayerSettings.bundleVersion="2.0";
+        PlayerSettings.Android.bundleVersionCode=21;
+        PlayerSettings.bundleVersion="2.1";
         PlayerSettings.Android.forceInternetPermission=true;
         EditorUserBuildSettings.buildAppBundle=false;
         EditorUserBuildSettings.exportAsGoogleAndroidProject=false;

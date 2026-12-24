@@ -6,7 +6,9 @@ using VanGioi;
 using V=UnityEngine.Vector2;
 using static VanGioi.Ink;
 
+// Vẽ nhân vật, hiệu ứng và camera theo snapshot nhận từ máy chủ.
 public sealed partial class WorldGame {
+    // Puppet là UI của một actor; Spark là một hạt hiệu ứng tái sử dụng.
     sealed class Puppet {
         public RectTransform root;
         public Image art,fill,shield,aura,cast,mark,shade,warning,outer,emblem,weapon;
@@ -35,7 +37,7 @@ public sealed partial class WorldGame {
     readonly List<Image> runes=new List<Image>();
     static V Plane(V v)=>new V(v.x*116,v.y*91);
     void BeginMap(){
-        ResetScreen();playing=true;lastZone=-1;drawn=-1;figures.Clear();dust.Clear();runes.Clear();nav=false;
+        CancelSight();ResetScreen();playing=true;lastZone=-1;drawn=-1;figures.Clear();dust.Clear();runes.Clear();nav=false;
         world=Layer(screen,"Sơn hà");terrain=Layer(world,"Địa đồ");markers=Layer(world,"Địa danh");
         actors=Layer(world,"Nhân vật");fx=Layer(world,"Hiệu ứng");hud=Layer(screen,"Giao diện");
         CreateHud();view=Plane(me.Pos);
@@ -61,13 +63,22 @@ public sealed partial class WorldGame {
         figures.Clear();Clear(terrain);Clear(markers);
         terrain=Layer(world,"Bản đồ");terrain.SetAsFirstSibling();
         markers=Layer(world,"Địa danh");markers.SetSiblingIndex(1);runes.Clear();npc=null;
-        Pic(terrain,map[id],0,0,3430,2540,Color.white);
-        Pic(terrain,bar,0,0,3430,2540,Alpha(Deep,.13f));
+        float w=id==0?9976:3430,h=id==0?5096:2540;
+        world.localScale=Vector3.one*(id==0?.78f:1);
+        Pic(terrain,id==0?Cover("earth"):map[id],0,0,w,h,Color.white);
+        Pic(terrain,bar,0,0,w,h,Alpha(Deep,.12f));
         if(id==0){
             Marker(Lore.Inn,"Quán trọ  •  Mộc Lan",0,Gold,true);
             Marker(Lore.North,"Băng Nguyệt Cốc",10,Jade);
             Marker(Lore.South,"Điện U Minh",10,Red);
             Marker(Lore.Star,"Tinh Nhãn",11,Violet);
+            for(int i=0;i<4;i++){
+                Marker(Earth.Stops[i],Earth.Names[i],Earth.Icons[i],Trails[i]);
+                for(int j=0;j<15;j++){
+                    var v=Plane(Earth.Stops[i])+new V(Mathf.Cos(j*1.7f)*615,Mathf.Sin(j*2.33f)*368);
+                    runes.Add(Pic(markers,star,v.x,v.y,32,32,Alpha(Trails[i],.66f)));
+                }
+            }
         }else Marker(Lore.Exit,"Trở về Vân Lai",5,Gold);
     }
     Puppet Make(Frame f){
@@ -179,6 +190,7 @@ public sealed partial class WorldGame {
         }
     }
     void Draw(){
+        // Cập nhật actor, hiệu ứng, giới hạn camera và độ rung màn hình.
         if(lastZone!=frames[0].zone)Zone(frames[0].zone);
         foreach(var f in frames){
             if(!figures.TryGetValue(f.id,out Puppet p))p=Make(f);
@@ -201,8 +213,9 @@ public sealed partial class WorldGame {
         if(npc){npc.rectTransform.anchoredPosition=new V(0,67+Mathf.Sin(T*3)*4);npc.rectTransform.localEulerAngles=Vector3.forward*Mathf.Sin(T*2)*3;}
         foreach(var rune in runes){rune.rectTransform.localScale=Vector3.one*(1+.055f*Mathf.Sin(T*4));}
         view=V.Lerp(view,figures[frames[0].id].pos,1-Mathf.Exp(-Time.deltaTime*12));
-        var limit=new V(Mathf.Max(0,1712-canvas.rect.width/2),Mathf.Max(0,1267-canvas.rect.height/2));
+        float scale=world.localScale.x;
+        var limit=new V(Mathf.Max(0,(lastZone==0?4985:1712)-canvas.rect.width/(2*scale)),Mathf.Max(0,(lastZone==0?2545:1267)-canvas.rect.height/(2*scale)));
         var cam=new V(Mathf.Clamp(view.x,-limit.x,limit.x),Mathf.Clamp(view.y+52,-limit.y,limit.y));
-        shake=Mathf.Max(0,shake-Time.deltaTime);world.anchoredPosition=-cam+UnityEngine.Random.insideUnitCircle*(shake*44);
+        shake=Mathf.Max(0,shake-Time.deltaTime);world.anchoredPosition=-cam*scale+UnityEngine.Random.insideUnitCircle*(shake*44);
     }
 }

@@ -3,18 +3,21 @@ using System.Collections.Generic;
 using UnityEngine;
 using V=UnityEngine.Vector2;
 
-public enum Act { Strike,Roll,Guard,Skill,Ultimate,Pill,Meditate,Advance,Absorb,Armor,Blade,Talk,Portal,Sect,Skin,Return,Distill }
+// Các thao tác có thể được client gửi lên máy chủ.
+public enum Act { Strike,Roll,Guard,Skill,Ultimate,Pill,Meditate,Advance,Absorb,Armor,Blade,Talk,Portal,Sect,Skin,Return,Distill,Explore }
 [Serializable] public class Ticket { public string name,key; public int path,hero,skin; }
 
 public sealed class Actor
 {
+    // Trạng thái runtime của một người chơi hoặc quái; Soul chứa dữ liệu lâu dài.
     public int id,kind,zone,hp,max,action,sequence,hurt,until,hit,face=1,walk,respawn,combat,guard,immune,lastInput,next;
     public V at,home,move,target;
     public Soul s;
     public ulong client;
     public string key,notice="";
     public bool meditating,dirty=true;
-    public int[] ready=new int[17];
+    public int[] ready=new int[18];
+    public int[] gather=new int[4];
     public HashSet<int> contributors=new HashSet<int>();
     public bool Boss=>kind>=4;
     public bool Safe=>Lore.Sanctuary(at,zone);
@@ -29,6 +32,7 @@ public sealed class Actor
 
 public sealed class Realm
 {
+    // Máy chủ xác định vị trí, sát thương, cooldown và toàn bộ luật của thế giới.
     public const int Limit=50;
     public int now,serial;
     public readonly List<Actor> actors=new List<Actor>();
@@ -37,12 +41,21 @@ public sealed class Realm
     public Action<Actor> checkpoint;
     public Action saveSects;
     public Realm(){
+        // Tạo quái ở trấn, các vùng khám phá và hai phó bản.
         for(int i=0;i<10;i++){
             float t=Mathf.PI*i/5;
             V pos=new V(Mathf.Cos(t)*6.1f,Mathf.Sin(t)*5.2f-.7f);
             if(Lore.Near(pos,Lore.Inn,4.2f))pos=Lore.Inn+(pos-Lore.Inn).normalized*4.2f;
             Add(i%2+1,0,pos);
         }
+        for(int region=0;region<4;region++){
+            V center=Earth.Stops[region];
+            for(int i=0;i<8;i++){
+                float t=i*Mathf.PI*.25f;
+                Add(1+(region+i)%3,0,Earth.Clamp(center+new V(Mathf.Cos(t)*6.5f,Mathf.Sin(t)*4.7f),0));
+            }
+        }
+        Add(4,0,new V(6,18));
         for(int z=1;z<=2;z++){
             Add(z+3,z,Lore.Chief);
             for(int j=0;j<6;j++) Add(j%2+2,z,new V((j%2==0?-1:1)*(2.1f+j*.47f),-3.8f+j/2*3.2f));
@@ -74,12 +87,13 @@ public sealed class Realm
         clients.Remove(who);actors.Remove(a);
     }
     public void Input(Actor a,V v){a.move=V.ClampMagnitude(v,1);a.lastInput=now;}
-    static V Bounds(V p)=>new V(Mathf.Clamp(p.x,-10,10),Mathf.Clamp(p.y,-9,9));
+
     void Warp(Actor a,int zone,V at){
         a.zone=zone;a.at=at;a.move=V.zero;a.meditating=false;a.until=a.guard=a.walk=0;
         a.Save();a.dirty=true;
     }
     public void Step(){
+        // Mỗi tick cập nhật người chơi rồi quái, không xử lý logic ở client.
         now++;
         foreach(var a in actors)if(a.kind==0)PlayerStep(a);else MonsterStep(a);
     }
@@ -88,7 +102,7 @@ public sealed class Realm
         if(now-a.lastInput>7)a.move=V.zero;
         if(a.move.sqrMagnitude>.01f){
             a.meditating=false;
-            a.at=Bounds(a.at+a.move*(a.guard>now?.075f:.195f));a.walk=now+2;
+            a.at=Earth.Clamp(a.at+a.move*(a.guard>now?.075f:.195f),a.zone);a.walk=now+2;
             if(Mathf.Abs(a.move.x)>.05f&&a.until<now)a.face=a.move.x<0?-1:1;
         }
         if(now%20==0){
@@ -136,11 +150,11 @@ public sealed class Realm
         if(op!=Act.Meditate&&op!=Act.Skin)a.meditating=false;
         switch(op){
         case Act.Strike:case Act.Skill:case Act.Ultimate:
-            Attack(a,op);break;
+            Attack(a,op,Aim.Decode(arg));break;
         case Act.Roll:
             if(a.guard>now)return;
-            V dir=a.move.sqrMagnitude>.01f?a.move.normalized:new V(a.face,0);
-            a.Pose(2,a.at+dir*2.5f,now+7);a.at=Bounds(a.target);a.immune=now+9;a.ready[1]=now+36;break;
+            V dir=arg>0&&arg<=3600?Aim.Decode(arg):a.move.sqrMagnitude>.01f?a.move.normalized:new V(a.face,0);
+            a.Pose(2,a.at+dir*2.5f,now+7);a.at=Earth.Clamp(a.target,a.zone);a.immune=now+9;a.ready[1]=now+36;break;
         case Act.Guard:
             a.Pose(3,a.at,now+17);a.guard=now+17;a.ready[2]=now+54;break;
         case Act.Pill:
@@ -178,6 +192,17 @@ public sealed class Realm
         case Act.Return:
             if(a.combat>now){a.Say("Đang giao tranh • chờ 5 giây");break;}
             Warp(a,0,Lore.Spawn);a.ready[(int)op]=now+300;break;
+        case Act.Explore:
+            int place=Earth.Nearby(a.at);
+            if(a.zone!=0||place<0){a.Say("Cần tới gần di tích");break;}
+            if(a.gather[place]>now){a.Say("Hồi phục sau "+((a.gather[place]-now+19)/20)+" giây");break;}
+            a.gather[place]=now+1800;
+            if(place==0)s.herbs+=4;else if(place==1)s.coins+=9;else if(place==2)s.pills++;else s.cores++;
+            bool fresh=(s.discoveries&(1<<place))==0;
+            if(fresh){s.discoveries|=1<<place;s.xp+=35;}
+            a.Pose(8,a.at,now+18);
+            a.Say(new[]{"+4 linh thảo","+9 linh thạch","+1 Hồi Xuân Đan","+1 yêu đan"}[place]+(fresh?"   •   Khám phá +35 tu vi":""));
+            checkpoint?.Invoke(a);break;
         case Act.Portal:
             if(a.zone!=0){if(Lore.Near(a.at,Lore.Exit))Warp(a,0,Lore.Spawn);break;}
             int z=Lore.Near(a.at,Lore.North)?1:Lore.Near(a.at,Lore.South)?2:0;
@@ -207,7 +232,7 @@ public sealed class Realm
 
     bool Enemy(Actor a,Actor b)=>a!=b&&b.Alive&&a.zone==b.zone&&!a.Safe&&!b.Safe&&
         (b.kind!=0||string.IsNullOrEmpty(a.s.sect)||a.s.sect!=b.s.sect);
-    void Attack(Actor a,Act op){
+    void Attack(Actor a,Act op,V dir){
         bool basic=op==Act.Strike,ult=op==Act.Ultimate;
         var s=a.s;
         if(a.guard>now||a.immune>now)return;
@@ -215,17 +240,18 @@ public sealed class Realm
         if(!basic&&(s.learned<1||(ult&&(s.learned<2||s.path>=2)))){a.Say("Nhận nhiệm vụ phó bản từ chủ quán");return;}
         int cost=basic?0:ult?40:20;
         if(s.energy<cost){a.Say("Thiếu "+Lore.Energy[s.path]);return;}
-        float range=basic?(s.path>=2?2.55f:2.35f):ult?6.5f:5;
+        bool directed=dir.sqrMagnitude>.5f;
+        float range=Aim.Reach(op,s.path);
         Actor aim=null;
-        foreach(var b in actors)if(Enemy(a,b)){
+        if(!directed)foreach(var b in actors)if(Enemy(a,b)){
             float d=V.Distance(a.at,b.at);
             if(d<=range){range=d;aim=b;}
         }
         a.ready[(int)op]=now+(basic?10:ult?160:66);
-        s.energy-=cost;a.Pose(basic?1:ult?5:4,aim!=null?aim.at:a.at+V.right*a.face*1.4f,now+(basic?7:15));
-        if(aim==null)return;
+        s.energy-=cost;a.Pose(basic?1:ult?5:4,directed?a.at+dir*range:aim!=null?aim.at:a.at+V.right*a.face*1.4f,now+(basic?7:15));
+        if(!directed&&aim==null)return;
         int dmg=Mathf.RoundToInt(s.Power*(basic?(s.path>=2?1.22f:1):ult?4.2f:s.path==2?3.5f:s.path==3?2.2f:s.path==4?2.7f:s.path==1?3.1f:2.6f)*(s.sigils>0?1.3f:1));
-        foreach(var b in actors)if(Enemy(a,b)&&(b==aim||(!basic&&Lore.Near(b.at,a.target,ult||s.path==3?3:1.5f)))){
+        foreach(var b in actors)if(Enemy(a,b)&&(directed?Aim.Hit(b.at-a.at,dir,range,Aim.Width(op),Aim.Fan(op,s.path)):(b==aim||(!basic&&Lore.Near(b.at,a.target,ult||s.path==3?3:1.5f))))){
             Hurt(a,b,dmg);
             if(s.path==4&&!basic)a.hp=Math.Min(a.max,a.hp+dmg/5);
         }
@@ -265,9 +291,9 @@ public sealed class Realm
         if(s.armor<tier){s.armor=tier;gear=" • Giáp "+Lore.Grade(tier);}
         else if(s.blade<tier){s.blade=tier;gear=" • Kiếm "+Lore.Grade(tier);}
         if(b.Boss){
-            s.spirit+=b.zone*100;
-            if(s.quest==b.zone)s.won=b.zone;
-            a.Say("Hạ thủ lĩnh • +"+b.zone*100+" hồn lực"+gear);
+            int bonus=Math.Max(1,b.zone)*100;s.spirit+=bonus;
+            if(b.zone>0&&s.quest==b.zone)s.won=b.zone;
+            a.Say("Hạ thủ lĩnh • +"+bonus+" hồn lực"+gear);
         }else a.Say("+1 yêu đan • +4 linh thạch"+gear);
         a.Save();checkpoint?.Invoke(a);
     }

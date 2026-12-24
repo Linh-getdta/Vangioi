@@ -8,6 +8,7 @@ using VanGioi;
 using V=UnityEngine.Vector2;
 using static VanGioi.Ink;
 
+// Bắt sự kiện giữ nút tấn công để lặp thao tác.
 public sealed class RepeatAttack:MonoBehaviour,IPointerDownHandler,IPointerUpHandler {
     public bool pressed;
     public void OnPointerDown(PointerEventData d){pressed=true;}
@@ -15,6 +16,7 @@ public sealed class RepeatAttack:MonoBehaviour,IPointerDownHandler,IPointerUpHan
     void OnDisable(){pressed=false;}
 }
 public sealed partial class WorldGame {
+    // Tạo HUD, xử lý input và điều khiển các bảng giao diện trong gameplay.
     bool nav;
     V destination;
     TouchStick pad; RepeatAttack hold;
@@ -40,7 +42,11 @@ public sealed partial class WorldGame {
         Pic(r,ring,0,0,d,d,color);Pic(r,ring,0,0,d-10,d-10,Alpha(color,.43f));
         Pic(r,soft,0,5,d,d,Alpha(color,.6f));Pic(r,item[icon],0,10,d*.64f,d*.64f,Color.white);
         ability.Add(Shadow(Txt(r,actions[i],0,-d*.25f,d+19,i==0?23:18,Ivory,true)));
-        int index=i;Press(bg,()=>Use(index));if(i==0)hold=bg.gameObject.AddComponent<RepeatAttack>();
+        int index=i;
+        if(i==1||i==3||i==4){
+            bg.raycastTarget=true;var aim=bg.gameObject.AddComponent<AimPad>();aim.owner=this;aim.action=i;
+        }else Press(bg,()=>Use(index));
+        if(i==0)hold=bg.gameObject.AddComponent<RepeatAttack>();
     }
     void CreateHud(){
         dots.Clear();ability.Clear();Array.Clear(ready,0,ready.Length);
@@ -56,9 +62,9 @@ public sealed partial class WorldGame {
         Btn(hud,"Tu luyện",W-350,391,158,62,()=>Show(2),true,21);
         Btn(hud,"Cài đặt",W-106,212,154,51,()=>Show(5),false,19);
         var mini=Pic(hud,disk,W-111,342,183,183,Alpha(Deep,.81f));
-        Pic(mini.transform,ring,0,0,184,184,Gold);Press(mini,()=>Show(3));
+        Pic(mini.transform,ring,0,0,184,184,Gold);Press(mini,()=>{if(me.zone==0)Atlas();else Show(3);});
         Pic(mini.transform,bar,0,0,1,166,Alpha(Mist,.3f));Pic(mini.transform,bar,0,0,166,1,Alpha(Mist,.3f));
-        for(int i=0;i<28;i++)dots.Add(Pic(mini.transform,disk,0,0,10,10,Jade));
+        for(int i=0;i<32;i++)dots.Add(Pic(mini.transform,disk,0,0,10,10,Jade));
         var log=Pic(hud,bar,-W+205,229,368,116,Alpha(Deep,.87f));Press(log,()=>Show(3));
         Pic(log.transform,bar,-182,0,5,116,Gold);
         task=Txt(log.transform,"",5,28,333,23,Gold,true,TextAnchor.MiddleLeft);
@@ -96,21 +102,23 @@ public sealed partial class WorldGame {
         if(me.zone!=0&&(home||me.zone!=me.quest)){Close();Cmd(Act.Return);return;}
         WalkTo(home?Lore.Inn:me.zone!=0?Lore.Chief:me.quest==1?Lore.North:Lore.South);
     }
+    int Landmark=>me.zone==0?Earth.Nearby(frames[0].Pos):-1;
     void Interact(){
         if(panel!=0){Close();return;}
-        if(InnRange)Show(4);else if(GateRange)Cmd(Act.Portal);else Show(3);
+        if(Landmark>=0)Cmd(Act.Explore);else if(InnRange)Show(4);else if(GateRange)Cmd(Act.Portal);else Show(3);
     }
-    void Use(int i){
+    void Use(int i,int aim=0){
         if(panel!=0||frames==null||T<ready[i])return;
         if(i==4&&me.sigils>0){Say("Cổ ấn đang tăng 30% sức đánh");return;}
         if(i==3&&me.learned<1||i==4&&(me.learned<2||me.path>=2)){Show(3);return;}
         if(i==5&&(me.pills==0||frames[0].hp==frames[0].max)){Say(me.pills==0?"Luyện đan trong túi đồ":"Sinh lực đã đầy");return;}
         if((i==0||i==3||i==4)&&Lore.Sanctuary(frames[0].Pos,me.zone)){Say("Ra ngoài vòng ngọc để chiến đấu");return;}
         if(i>=3&&i<=4&&me.energy<(i==3?20:40)){Say("Chưa đủ "+Lore.Energy[me.path]);return;}
-        nav=false;Cmd((Act)i);ready[i]=T+seconds[i]+.055f;
+        nav=false;Cmd((Act)i,aim);ready[i]=T+seconds[i]+.055f;
     }
     void Gameplay(){
-        Draw();var f=frames[0];var k=Keyboard.current;
+        // Cập nhật input, gửi di chuyển và đồng bộ các chỉ số hiển thị.
+        Draw();Sight();var f=frames[0];var k=Keyboard.current;
         if(panel>0){
             if(rebinding>=0&&k!=null){
                 foreach(var control in k.allKeys)if(control.wasPressedThisFrame){
@@ -124,8 +132,9 @@ public sealed partial class WorldGame {
                 }
             }else if(k!=null&&k.escapeKey.wasPressedThisFrame)Close();
         }else if(k!=null){
+            if(aimingKey&&aiming>=0&&k[keys[aiming]].wasReleasedThisFrame)ReleaseAim(aiming);
             for(int i=0;i<keys.Length;i++)if(k[keys[i]].wasPressedThisFrame){
-                if(i<6)Use(i);else if(i==6)Interact();else Show(i-6);
+                if(i==1||i==3||i==4)StartAim(i,true);else if(i<6)Use(i);else if(i==6)Interact();else Show(i-6);
             }
             if(k.escapeKey.wasPressedThisFrame)Show(5);
         }
@@ -149,9 +158,9 @@ public sealed partial class WorldGame {
         lifeBar.rectTransform.sizeDelta=new V(284f*f.hp/f.max,19);mpBar.rectTransform.sizeDelta=new V(2.84f*me.energy,19);
         portrait.color=Cloth(me.skin);
         bool safe=Lore.Sanctuary(f.Pos,f.zone);
-        area.text=Lore.Regions[f.zone]+"   •   "+(safe?"An toàn":"PvP")+"   •   "+sync.Population.Value+"/50";
+        area.text=Earth.Name(f.zone,f.Pos)+"   •   "+(safe?"An toàn":"PvP")+"   •   "+sync.Population.Value+"/50";
         task.text=Objective;guide.text=Hint;
-        action.text=(InnRange?"Gặp Mộc Lan":GateRange?me.zone>0?"Ra khỏi phó bản":"Vào phó bản":"Bản đồ")+(Application.isMobilePlatform?"":"  ["+KeyName(6)+"]");
+        action.text=(Landmark>=0?Earth.Resources[Landmark]:InnRange?"Gặp Mộc Lan":GateRange?me.zone>0?"Ra khỏi phó bản":"Vào phó bản":"Bản đồ")+(Application.isMobilePlatform?"":"  ["+KeyName(6)+"]");
         skills.text=(f.flags&8)>0?"Đang hấp thu   •   Di chuyển để dừng":nav?"Đang dẫn đường   •   Di chuyển để hủy":safe?"Quán trọ  •  Khu vực được bảo hộ":"Hạ đối thủ để đoạt yêu đan và hồn lực";
         for(int i=0;i<6;i++){
             string label=i==3&&me.learned==0?"Khóa":i==4&&me.path>=2?me.sigils>0?"Cổ ấn":"Khóa":i==4&&me.learned<2?"Khóa":actions[i];
@@ -160,18 +169,19 @@ public sealed partial class WorldGame {
         }
         for(int i=0;i<dots.Count;i++){
             bool pin=i>=24;int j=i-24;
-            var d=dots[i];d.enabled=pin?j<(f.zone==0?4:2):i<frames.Length;
+            var d=dots[i];d.enabled=pin?j<(f.zone==0?8:2):i<frames.Length;
             if(!d.enabled)continue;
-            V at=pin?Lore.Pin(f.zone,j):frames[i].Pos;var size=pin?15:i==0?16:frames[i].kind>=4?15:8;
-            d.rectTransform.anchoredPosition=at*6.1f;d.rectTransform.sizeDelta=V.one*size;
-            d.color=pin?Gold:i==0?Jade:frames[i].kind==0?Ivory:Red;d.sprite=pin?star:disk;
+            V at=pin?(j>=4?Earth.Stops[j-4]:Lore.Pin(f.zone,j)):frames[i].Pos;var size=pin?15:i==0?16:frames[i].kind>=4?15:8;
+            d.rectTransform.anchoredPosition=at*(f.zone==0?1.87f:6.1f);d.rectTransform.sizeDelta=V.one*size;
+            d.color=pin?(j>=4?Violet:Gold):i==0?Jade:frames[i].kind==0?Ivory:Red;d.sprite=pin?star:disk;
         }
         dots[0].transform.SetAsLastSibling();
     }
     void Close(){Clear(modal);modal=null;panel=0;rebinding=-1;}
     void Show(int n){
+        // Mở bảng chức năng; n quyết định loại nội dung được vẽ.
         if(me==null||frames==null)return;
-        Clear(modal);panel=n;nav=false;pad.ResetStick();hold.pressed=false;
+        CancelSight();Clear(modal);panel=n;nav=false;pad.ResetStick();hold.pressed=false;
         var shade=Pic(screen,bar,0,0,4000,2200,Alpha(Deep,.63f));shade.raycastTarget=true;modal=shade.rectTransform;
         var r=Box(modal,0,0,1072,745,Panel);
         string head=new[]{"","Túi càn khôn","Động phủ","Hành trình","Quán trọ Vân Lai","Cài đặt"}[n];
@@ -233,8 +243,30 @@ public sealed partial class WorldGame {
         }else{
             Btn(r,"Tới thủ lĩnh",-182,-179,323,61,()=>WalkTo(Lore.Chief));Btn(r,"Tới cửa ra",182,-179,323,61,()=>WalkTo(Lore.Exit));
         }
-        Btn(r,"Hồi thành",0,-282,282,62,()=>{Close();Cmd(Act.Return);});
+        Btn(r,"Hồi thành",-170,-282,282,62,()=>{Close();Cmd(Act.Return);});
+        Btn(r,"Bản đồ tinh cầu",165,-282,320,62,Atlas,true);
     }
+    void Atlas(){
+        if(me.zone!=0){Say("Hồi thành trước khi khám phá tinh cầu");return;}
+        Close();panel=6;nav=false;CancelSight();pad.ResetStick();hold.pressed=false;
+        var bg=Pic(screen,bar,0,0,4000,2100,Alpha(Deep,.89f));bg.raycastTarget=true;modal=bg.rectTransform;
+        var frame=Box(modal,0,0,1280,816,Panel);
+        Txt(frame,"TRÁI ĐẤT    /    BẢN ĐỒ TU CHÂN",0,360,1120,31,Gold,true,TextAnchor.MiddleCenter,true);
+        Btn(frame,"×",575,359,84,54,Close,false,32);
+        var grid=Pic(frame,Cover("earth"),0,7,1190,631,Color.white);
+        grid.raycastTarget=true;
+        var pointer=grid.gameObject.AddComponent<MapTap>();pointer.owner=this;
+        for(int i=0;i<4;i++){
+            int n=i;V p=Earth.Stops[i];bool found=(me.discoveries&(1<<i))!=0;
+            Btn(grid.transform,Earth.Names[n],p.x*1190/86,p.y*631/56,234,49,()=>WalkTo(Earth.Stops[n]),found,19);
+        }
+        Btn(grid.transform,"Vân Lai Trấn",0,0,203,48,()=>WalkTo(Lore.Inn),true,20);
+        V meAt=frames[0].Pos;
+        Pic(grid.transform,disk,meAt.x*1190/86,meAt.y*631/56,22,22,Deep);
+        Pic(grid.transform,disk,meAt.x*1190/86,meAt.y*631/56,16,16,Jade);
+        Txt(frame,"Chạm để đi   •   Mốc vàng đã khám phá   •   Mỗi nơi mới nhận thêm 35 tu vi",0,-356,1210,22,Ivory);
+    }
+    public void MapPoint(V p){WalkTo(Earth.Clamp(p,0));}
     void Inn(RectTransform r){
         Pic(r,soft,-313,29,459,477,Gold);Pic(r,cast[4],-312,34,333,333,Color.white);
         Txt(r,"Mộc Lan",-308,-161,376,35,Gold,true,TextAnchor.MiddleCenter,true);
